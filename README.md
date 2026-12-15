@@ -34,9 +34,11 @@ Artex techniques (you pick them by number; Enter skips):
 
 Techniques are optional: if you only have an IP list and do not know what each IP did, skip them.
 
+After the event is created the tool checks that MISP attached every expected tag **as a galaxy cluster** (a plain tag with the same name does not count); if the reply does not list the clusters, it reads the event back once. If a tag is missing (for example the server's galaxies are out of date, or the API user cannot tag), the tool shows **Event created but tags incomplete** with the event URL and the missing tags. The event already exists as a draft: fix its tags in MISP instead of creating it again.
+
 ## Why it's minimal
 
-- **No auto-update, no subprocess calls** - the tool never shells out or contacts anything other than your configured MISP URL.
+- **No update check, no subprocess calls** - the tool never shells out or contacts anything other than your configured MISP URL.
 - Single, focused command (no bundled sub-commands).
 - Inline configuration loading - easy to read and audit.
 

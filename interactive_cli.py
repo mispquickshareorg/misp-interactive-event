@@ -8,6 +8,7 @@ from typing import List, Optional
 from rich.console import Console
 from rich.prompt import Prompt, Confirm
 from rich.table import Table
+from rich.markup import escape
 from rich.panel import Panel
 
 from misp_client import (
@@ -15,6 +16,7 @@ from misp_client import (
     MISPClient,
     MISPValidationError,
     MISPConnectionError,
+    MISPTagCheckError,
     normalize_techniques,
 )
 
@@ -281,6 +283,11 @@ def run(misp_client: MISPClient) -> Optional[dict]:
         console.print(f"  URL:       {result['url']}")
         return result
 
+    except MISPTagCheckError as e:
+        console.print("\n[bold yellow]Event created but tags incomplete[/bold yellow]")
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        console.print("[yellow]The event exists as a draft: fix its tags in MISP, do not create it again.[/yellow]")
+        return None
     except MISPValidationError as e:
         console.print(f"\n[red]Validation error: {e}[/red]")
         return None
