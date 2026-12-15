@@ -1,4 +1,4 @@
-"""Interactive prompts for creating a MISP DDoS event."""
+"""Interactive prompts for creating a MISP DDoS or Artex event."""
 
 import logging
 import re
@@ -10,7 +10,13 @@ from rich.prompt import Prompt, Confirm
 from rich.table import Table
 from rich.panel import Panel
 
-from misp_client import MISPClient, MISPValidationError, MISPConnectionError
+from misp_client import (
+    EVENT_TYPES,
+    MISPClient,
+    MISPValidationError,
+    MISPConnectionError,
+    normalize_techniques,
+)
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -64,8 +70,55 @@ def _ask(message: str, validator, error: str, default: Optional[str] = None, all
         console.print(f"[red]{error}[/red]")
 
 
+def _technique_label(tag: str) -> str:
+    """Human-readable 'Name - TID' taken from a galaxy tag string."""
+    return tag.split('="', 1)[-1].rstrip('"')
+
+
+def _prompt_event_type() -> str:
+    """Ask which kind of event to create; returns an EVENT_TYPES key."""
+    keys = list(EVENT_TYPES)
+    options = "  ".join(f"{i}) {EVENT_TYPES[k]['label']}" for i, k in enumerate(keys, 1))
+    choices = {str(i): k for i, k in enumerate(keys, 1)}
+    choice = _ask(
+        f"[cyan]Event type[/cyan] {options}",
+        lambda x: x.strip() in choices,
+        f"Please enter a number from 1 to {len(keys)}",
+        default="1",
+    )
+    return choices[choice.strip()]
+
+
+def _prompt_techniques(event_type: str) -> Optional[List[str]]:
+    """Ask which techniques apply (comma-separated numbers); None if skipped."""
+    techniques = EVENT_TYPES[event_type]["techniques"]
+    keys = list(techniques)
+    console.print("\n[bold]Techniques[/bold] [dim](optional)[/dim]")
+    for i, key in enumerate(keys, 1):
+        console.print(f"  {i}. {_technique_label(techniques[key])}")
+    console.print("[dim]Enter numbers separated by commas, or press Enter to skip[/dim]\n")
+
+    def parse(answer: str) -> Optional[List[str]]:
+        parts = [p.strip() for p in answer.split(",") if p.strip()]
+        if not all(p.isdigit() and 1 <= int(p) <= len(keys) for p in parts):
+            return None
+        return normalize_techniques(event_type, [keys[int(p) - 1] for p in parts])
+
+    answer = _ask(
+        "[cyan]Techniques[/cyan]",
+        lambda x: parse(x) is not None,
+        f"Enter numbers between 1 and {len(keys)}, separated by commas",
+        default="",
+        allow_empty=True,
+    )
+    return parse(answer) or None
+
+
 def prompt_event_details() -> dict:
     console.print("\n[bold]Event Information[/bold]\n")
+
+    event_type = _prompt_event_type()
+    label = EVENT_TYPES[event_type]["label"]
 
     event_name = _ask(
         "[cyan]Event name[/cyan]",
@@ -81,6 +134,7 @@ def prompt_event_details() -> dict:
         default=datetime.now().strftime("%Y-%m-%d"),
     )
 
+    console.print(f"\n[dim]Provide annotation text with detailed information about the {label} activity[/dim]")
     annotation_text = _ask(
         "[cyan]Annotation text[/cyan]",
         lambda x: 0 < len(x.strip()) <= 5000,
@@ -137,6 +191,11 @@ def prompt_event_details() -> dict:
     )
     tlp = tlp_map[tlp_choice]
 
+    # Techniques (only event types that define them, i.e. Artex)
+    techniques = None
+    if EVENT_TYPES[event_type]["techniques"]:
+        techniques = _prompt_techniques(event_type)
+
     # TLS Fingerprints (optional)
     console.print("\n[bold]TLS Fingerprints[/bold] [dim](optional)[/dim]")
     console.print("[dim]Supported: ja3, ja3s, ja4, ja4s, ja4h, ja4x, ja4t, ja4ts, ja4ssh, jarm, hassh, hasshserver[/dim]")
@@ -174,6 +233,8 @@ def prompt_event_details() -> dict:
         "destination_ports": None,
         "tlp": tlp,
         "tls_fingerprints": tls_fingerprints if tls_fingerprints else None,
+        "event_type": event_type,
+        "techniques": techniques,
     }
 
 
@@ -181,12 +242,17 @@ def display_summary(event_data: dict) -> None:
     table = Table(show_header=True, header_style="bold cyan")
     table.add_column("Field", style="cyan")
     table.add_column("Value")
+    event_type = event_data.get("event_type", "ddos")
+    table.add_row("Event Type", EVENT_TYPES[event_type]["label"])
     table.add_row("Event Name", event_data["event_name"])
     table.add_row("Date", event_data["event_date"])
     table.add_row("Attacker IPs", str(len(event_data["attacker_ips"])))
     if event_data.get("destination_ips"):
         table.add_row("Destination IPs", str(len(event_data["destination_ips"])))
     table.add_row("TLP", event_data["tlp"])
+    if event_data.get("techniques"):
+        known = EVENT_TYPES[event_type]["techniques"]
+        table.add_row("Techniques", ", ".join(_technique_label(known[t]) for t in event_data["techniques"]))
     ann = event_data["annotation_text"]
     table.add_row("Annotation", ann[:100] + "..." if len(ann) > 100 else ann)
     if event_data.get("tls_fingerprints"):
@@ -198,7 +264,7 @@ def display_summary(event_data: dict) -> None:
 
 def run(misp_client: MISPClient) -> Optional[dict]:
     try:
-        console.print(Panel("[bold cyan]MISP DDoS Event Creator[/bold cyan]\nInteractive mode", border_style="cyan"))
+        console.print(Panel("[bold cyan]MISP Event Creator[/bold cyan]\nInteractive mode for DDoS and Artex events", border_style="cyan"))
         event_data = prompt_event_details()
         display_summary(event_data)
         console.print()
@@ -207,7 +273,7 @@ def run(misp_client: MISPClient) -> Optional[dict]:
             return None
 
         console.print("\n[cyan]Creating event in MISP...[/cyan]")
-        result = misp_client.create_ddos_event(**event_data)
+        result = misp_client.create_event(**event_data)
 
         console.print("\n[bold green]Event created successfully![/bold green]")
         console.print(f"  Event ID:  {result['event_id']}")

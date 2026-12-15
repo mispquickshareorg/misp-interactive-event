@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a DDoS event in MISP using interactive prompts."""
+"""Create a DDoS or Artex event in MISP using interactive prompts."""
 
 import sys
 import os
@@ -43,7 +43,7 @@ def load_config(env_file: Optional[str] = None):
 @click.option("--env-file", type=click.Path(exists=True), help="Path to .env file")
 @click.option("--debug", is_flag=True, help="Enable debug logging")
 def main(env_file: Optional[str], debug: bool):
-    """Create a DDoS event in MISP using interactive prompts."""
+    """Create a DDoS or Artex event in MISP using interactive prompts."""
     if debug:
         logging.basicConfig(level=logging.DEBUG)
 
